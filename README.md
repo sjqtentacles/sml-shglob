@@ -16,10 +16,21 @@ ShGlob.matchGlob "test_*"   "test_foo"   (* true  *)
 ShGlob.matchGlob "?"        "a"          (* true  — single char wildcard *)
 ShGlob.matchGlob "[a-z]*"   "hello"      (* true  *)
 ShGlob.matchGlob "[!0-9]*"  "abc"        (* true  — negated class *)
+ShGlob.matchGlob "a\\*b"    "a*b"        (* true  — escaped metachar *)
 
-(* Expand brace expressions into all alternatives *)
+(* Case-insensitive matching *)
+ShGlob.matchGlobCI "*.SML"  "foo.sml"    (* true *)
+
+(* Path-aware matching: '*' stops at '/', '**' crosses it *)
+ShGlob.matchPath "*.sml"     "a/b.sml"   (* false *)
+ShGlob.matchPath "**/*.sml"  "a/b/c.sml" (* true  *)
+
+(* Expand brace expressions into all alternatives (recursive + ranges) *)
 ShGlob.expandBraces "file.{c,h}"          (* ["file.c", "file.h"] *)
 ShGlob.expandBraces "{a,b}{1,2}"          (* ["a1", "a2", "b1", "b2"] *)
+ShGlob.expandBraces "{a,{b,c}}"           (* ["a", "b", "c"] — nested *)
+ShGlob.expandBraces "{1..3}"              (* ["1", "2", "3"] — numeric range *)
+ShGlob.expandBraces "{01..10}"            (* zero-padded range *)
 ShGlob.expandBraces "no_braces"           (* ["no_braces"] *)
 ```
 
@@ -31,17 +42,19 @@ ShGlob.expandBraces "no_braces"           (* ["no_braces"] *)
 | `?` | Match any single character |
 | `[abc]` | Character class |
 | `[a-z]` | Character range |
-| `[!...]` | Negated class |
+| `[!...]` / `[^...]` | Negated class |
+| `\x` | Escape — match metacharacter `x` literally |
+| `**` | (in `matchPath`) match across path separators |
 | `{a,b,c}` | Brace expansion (produces multiple strings) |
+| `{a,{b,c}}` | Nested brace expansion |
+| `{m..n}` | Numeric range (ascending/descending, zero-padding) |
 
 ## Known limitations
 
-- `matchGlob` does not match path separators with `*` (POSIX shell behaviour);
-  use `**` patterns with a recursive directory walk in the caller.
-- `**` (recursive glob) is not implemented.
-- Brace expansion is non-recursive: `{a,{b,c}}` is not expanded to
-  `["a", "b", "c"]` — nested braces are treated literally.
+- `matchGlob`/`matchGlobCI` operate on a single path component; use `matchPath`
+  (with `**`) for multi-segment matching, or drive a directory walk in the caller.
 - No tilde expansion (`~user`).
+- Matching is on byte strings, not Unicode codepoints.
 
 ## Installing with smlpkg
 
@@ -72,7 +85,7 @@ sml.pkg
 Makefile
 lib/github.com/sjqtentacles/sml-shglob/
   shglob.sig     SHGLOB signature
-  shglob.sml     matchGlob + expandBraces
+  shglob.sml     matchGlob/matchGlobCI/matchPath + expandBraces
   shglob.mlb
 test/
   test.sml       pattern match and brace expansion tests
