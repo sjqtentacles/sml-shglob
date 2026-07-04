@@ -51,5 +51,14 @@ struct
     val () = checkStringList "padded {01..03}" (["01","02","03"], G.expandBraces "{01..03}")
     val () = checkStringList "prefixed range pre{1..2}" (["pre1","pre2"], G.expandBraces "pre{1..2}")
     val () = checkStringList "escaped brace" (["a{b}"], G.expandBraces "a\\{b}")
+    (* oversized range bounds must not raise Overflow on 32-bit int (MLton);
+       an out-of-range bound is not a valid numeric range, so the body passes
+       through literally (braces stripped) -- byte-identical across compilers *)
+    val () = checkStringList "oversized range {1..99999999999}"
+               (["1..99999999999"], G.expandBraces "{1..99999999999}")
+    val () = checkStringList "range bound 2147483648 (2^31)"
+               (["1..2147483648"], G.expandBraces "{1..2147483648}")
+    val () = checkStringList "oversized low bound {99999999999..3}"
+               (["99999999999..3"], G.expandBraces "{99999999999..3}")
   in Harness.run () end
 end

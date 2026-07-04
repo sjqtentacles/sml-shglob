@@ -55,6 +55,12 @@ ShGlob.expandBraces "no_braces"           (* ["no_braces"] *)
   (with `**`) for multi-segment matching, or drive a directory walk in the caller.
 - No tilde expansion (`~user`).
 - Matching is on byte strings, not Unicode codepoints.
+- Numeric range bounds (`{m..n}`) are accepted only within the signed 32-bit
+  range (`-2147483648` .. `2147483647`); an out-of-range bound is not treated
+  as a range and the brace body passes through literally. This keeps output
+  identical whether the ML implementation's default `int` is 32-bit (MLton) or
+  63-bit (Poly/ML) — both use fixed-width `int`, so parsing an oversized bound
+  would otherwise raise `Overflow` on MLton while succeeding on Poly/ML.
 
 ## Installing with smlpkg
 

@@ -140,8 +140,17 @@ struct
     case String.fields (fn c => c = #".") body of
         [a, "", b] => expandRange (a, b)  (* "1..3" splits on '.' to ["1","","3"] *)
       | _ => NONE
+  (* Bounded int parse: accept only values representable in a 32-bit int so
+     that behavior is identical whether Int is 32-bit (MLton) or 63-bit
+     (Poly/ML).  Int.fromString RAISES Overflow past the fixed Int width, so
+     on an untrusted brace body we parse via IntInf and range-check instead. *)
+  and boundedInt s =
+    case IntInf.fromString s of
+        SOME n => if n >= ~2147483648 andalso n <= 2147483647
+                  then SOME (IntInf.toInt n) else NONE
+      | NONE => NONE
   and expandRange (a, b) =
-    case (Int.fromString a, Int.fromString b) of
+    case (boundedInt a, boundedInt b) of
         (SOME lo, SOME hi) =>
           let
             val width = Int.max (String.size a, String.size b)
