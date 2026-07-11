@@ -84,6 +84,33 @@ make all-tests   # both
 make clean
 ```
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+exercises `matchGlob`, `matchGlobCI`, `matchPath`, and `expandBraces` on a
+handful of sample patterns (output is byte-identical under MLton and Poly/ML):
+
+```
+matchGlob:
+  matchGlob "*.txt" "notes.txt" = true
+  matchGlob "*.txt" "notes.md" = false
+  matchGlob "data[0-9].csv" "data5.csv" = true
+  matchGlob "data[!0-9].csv" "dataX.csv" = true
+
+matchGlobCI (case-insensitive):
+  matchGlob   "*.TXT" "notes.txt" = false
+  matchGlobCI "*.TXT" "notes.txt" = true
+
+matchPath ('*' stays in a segment, '**' crosses '/'):
+  matchPath "src/**/*.sml" "src/lib/util/glob.sml" = true
+  matchPath "src/*/*.sml"  "src/lib/util/glob.sml" = false
+
+expandBraces:
+  expandBraces "file{1..3}.txt" = [file1.txt, file2.txt, file3.txt]
+  expandBraces "app.{js,ts,css}" = [app.js, app.ts, app.css]
+  expandBraces "img{01..03}.png" = [img01.png, img02.png, img03.png]
+```
+
 ## Project layout
 
 ```
