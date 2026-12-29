@@ -221,14 +221,18 @@ struct
                    val alts =
                      case numericRange body of
                          SOME range => expandRange range
-                       | NONE => splitCommas body
+                       | NONE =>
+                           (case splitCommas body of
+                                [_] => (* neither a list nor a range: the
+                                          braces are ordinary characters *)
+                                  List.map (fn b => "{" ^ b ^ "}") (expandRaw body)
+                              | items => List.concat (List.map expandRaw items))
+                   (* pre holds no brace, and alts are fully expanded *)
                    val restExpanded = expandRaw post
                  in
                    List.concat
                      (List.map
-                        (fn alt =>
-                           List.concat
-                             (List.map (fn r => expandRaw (pre ^ alt ^ r)) restExpanded))
+                        (fn alt => List.map (fn r => pre ^ alt ^ r) restExpanded)
                         alts)
                  end)
 
