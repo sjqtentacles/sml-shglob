@@ -32,6 +32,11 @@ ShGlob.expandBraces "{a,{b,c}}"           (* ["a", "b", "c"] — nested *)
 ShGlob.expandBraces "{1..3}"              (* ["1", "2", "3"] — numeric range *)
 ShGlob.expandBraces "{01..10}"            (* zero-padded range *)
 ShGlob.expandBraces "no_braces"           (* ["no_braces"] *)
+ShGlob.expandBraces "\\*.{c,h}"           (* ["\\*.c", "\\*.h"] — glob escapes kept *)
+
+(* Bound the output size for untrusted input *)
+ShGlob.countBraces "{1..1000}{1..1000}"          (* 1000000, without building them *)
+ShGlob.expandBracesBounded 100 "{1..1000}"       (* NONE *)
 ```
 
 ## Supported glob syntax
@@ -43,7 +48,7 @@ ShGlob.expandBraces "no_braces"           (* ["no_braces"] *)
 | `[abc]` | Character class |
 | `[a-z]` | Character range |
 | `[!...]` / `[^...]` | Negated class |
-| `\x` | Escape — match metacharacter `x` literally |
+| `\x` | Escape — match metacharacter `x` literally (also inside `[...]`) |
 | `**` | (in `matchPath`) match across path separators |
 | `{a,b,c}` | Brace expansion (produces multiple strings) |
 | `{a,{b,c}}` | Nested brace expansion |
@@ -55,7 +60,10 @@ ShGlob.expandBraces "no_braces"           (* ["no_braces"] *)
   (with `**`) for multi-segment matching, or drive a directory walk in the caller.
 - No tilde expansion (`~user`).
 - Matching is on byte strings, not Unicode codepoints.
-- Numeric range bounds (`{m..n}`) are accepted only within the signed 32-bit
+- `expandBraces` removes the backslash only from `\{`, `\}` and `\,`; other
+  escapes stay in the result for `matchGlob`.
+- Numeric range bounds (`{m..n}`) are decimal integers with an optional `+` or
+  `-` sign, accepted only within the signed 32-bit
   range (`-2147483648` .. `2147483647`); an out-of-range bound is not treated
   as a range and the brace body passes through literally. This keeps output
   identical whether the ML implementation's default `int` is 32-bit (MLton) or
