@@ -96,6 +96,20 @@ struct
     val () = checkStringList "escaped comma only" (["{a,b}"], expand "{a\\,b}")
     val () = checkStringList "find -exec style" (["rm {} a","rm {} b"], expand "rm {} {a,b}")
 
+    val () = section "a brace without a partner is an ordinary character"
+    val () = checkStringList "open before a list" (["{xa","{xb"], expand "{x{a,b}")
+    val () = checkStringList "open directly before a list" (["{a","{b"], expand "{{a,b}")
+    val () = checkStringList "open with a comma" (["{a,b","{a,c"], expand "{a,{b,c}")
+    val () = checkStringList "two opens" (["{{a,c","{{b,c"], expand "{{{a,b},c")
+    val () = checkStringList "two lists after it"
+               (["{x1yc","{x1yd","{x2yc","{x2yd"], expand "{x{1..2}y{c,d}")
+    val () = checkStringList "nested list after it" (["{ac","{bc","{d"], expand "{{{a,b}c,d}")
+    val () = checkStringList "open after a list" (["a{x","b{x"], expand "{a,b}{x")
+    val () = checkStringList "open between lists" (["a{c","a{d","b{c","b{d"], expand "{a,b}{{c,d}")
+    val () = checkStringList "close before a list" (["}a","}b"], expand "}{a,b}")
+    val () = checkStringList "escaped close does not match" (["{a}b","{a}c"], expand "{a\\}{b,c}")
+    val () = checkStringList "only opens" (["{{{"], expand "{{{")
+
     val () = section "escapes kept for the matcher"
     val () = checkStringList "star escape kept" (["\\*.c","\\*.h"], expand "\\*.{c,h}")
     val () = check "expanded escape matches only the literal"
@@ -125,7 +139,8 @@ struct
         (G.countBraces s = IntInf.fromInt (List.length (G.expandBraces s)))
     val () = List.app checkCount
                ["", "plain", "a{b,c}d", "x{1,2}y{3,4}", "{a,{b,c}}", "{3..1}{x,y}",
-                "{}", "{a}", "{,}", "{{a,b}}", "{x{1..3}}{c}", "{{a},b}{}", "{a,{1..3}{p,q}}z{-1..1}", "{x{a,b}", "a\\{b,c}", "{a,b}}"]
+                "{}", "{a}", "{,}", "{{a,b}}", "{x{1..3}}{c}", "{{a},b}{}", "{a,{1..3}{p,q}}z{-1..1}", "{x{a,b}", "a\\{b,c}", "{a,b}}",
+                "{{{a,b}c,d}", "{{{", "{a,b}{x{1..3}", "}{a,b}"]
     val () = checkString "count without expanding"
                ("8000000000000000000000000000",
                 IntInf.toString (G.countBraces "{1..2000000000}{1..2000000000}{1..2000000000}"))

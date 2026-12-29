@@ -58,8 +58,7 @@ ShGlob.expandBracesBounded 100 "{1..1000}"       (* NONE *)
 
 - Braces follow bash except in a few odd forms: `{a..c}` and `{1..9..2}` are not
   expanded; a list inside a range, as in `{1..{2,3}}`, keeps the outer braces;
-  `{a},b}` keeps its text; and an unclosed `{` makes the rest literal, even with
-  a list inside.
+  and `{a},b}` keeps its text.
 
 - `matchGlob`/`matchGlobCI` operate on a single path component; use `matchPath`
   (with `**`) for multi-segment matching, or drive a directory walk in the caller.

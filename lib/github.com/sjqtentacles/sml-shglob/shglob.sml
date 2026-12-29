@@ -95,19 +95,29 @@ struct
 
   (* ---- Brace expansion ---- *)
 
-  (* find the matching close brace for the '{' at index `open_`, honoring nesting *)
-  fun findClose (s, open_) =
+  (* The indices of the first unescaped '{' that has a matching '}', and of that
+     '}'. An unmatched brace is an ordinary character. `opens` holds the open
+     braces still waiting for a close; `found` is the leftmost pair so far. *)
+  fun findGroup s =
     let
       val n = String.size s
-      fun go (i, depth) =
-        if i >= n then NONE
+      fun go (i, opens, found) =
+        if i >= n then found
         else
           case String.sub (s, i) of
-              #"\\" => go (i + 2, depth)
-            | #"{" => go (i + 1, depth + 1)
-            | #"}" => if depth = 1 then SOME i else go (i + 1, depth - 1)
-            | _ => go (i + 1, depth)
-    in go (open_, 0) end
+              #"\\" => go (i + 2, opens, found)
+            | #"{" => go (i + 1, i :: opens, found)
+            | #"}" =>
+                (case opens of
+                     [] => go (i + 1, [], found)
+                   | [b] => SOME (b, i)  (* nothing further left can match *)
+                   | b :: rest =>
+                       go (i + 1, rest,
+                           case found of
+                               SOME (b', _) => if b' < b then found else SOME (b, i)
+                             | NONE => SOME (b, i)))
+            | _ => go (i + 1, opens, found)
+    in go (0, [], NONE) end
 
   (* split top-level commas in the brace body, honoring nesting and escapes *)
   fun splitCommas s =
@@ -125,18 +135,6 @@ struct
             | #"}" => scan (i + 1, depth - 1, start, acc)
             | _ => scan (i + 1, depth, start, acc)
     in scan (0, 0, 0, []) end
-
-  (* find the first unescaped '{' *)
-  fun findOpen s =
-    let
-      val n = String.size s
-      fun go i =
-        if i >= n then NONE
-        else case String.sub (s, i) of
-                 #"\\" => go (i + 2)
-               | #"{" => SOME i
-               | _ => go (i + 1)
-    in go 0 end
 
   (* numeric range {m..n} -> SOME (its two bounds), as text and value *)
   fun numericRange body =
@@ -208,55 +206,49 @@ struct
     in go (0, []) end
 
   fun expandRaw s =
-    case findOpen s of
+    case findGroup s of
         NONE => [s]
-      | SOME b =>
-          (case findClose (s, b) of
-               NONE => [s]  (* unbalanced -> literal *)
-             | SOME e =>
-                 let
-                   val pre = String.substring (s, 0, b)
-                   val body = String.substring (s, b + 1, e - b - 1)
-                   val post = String.substring (s, e + 1, String.size s - e - 1)
-                   val alts =
-                     case numericRange body of
-                         SOME range => expandRange range
-                       | NONE =>
-                           (case splitCommas body of
-                                [_] => (* neither a list nor a range: the
-                                          braces are ordinary characters *)
-                                  List.map (fn b => "{" ^ b ^ "}") (expandRaw body)
-                              | items => List.concat (List.map expandRaw items))
-                   (* pre holds no brace, and alts are fully expanded *)
-                   val restExpanded = expandRaw post
-                 in
-                   List.concat
-                     (List.map
-                        (fn alt => List.map (fn r => pre ^ alt ^ r) restExpanded)
-                        alts)
-                 end)
+      | SOME (b, e) =>
+          let
+            val pre = String.substring (s, 0, b)
+            val body = String.substring (s, b + 1, e - b - 1)
+            val post = String.substring (s, e + 1, String.size s - e - 1)
+            val alts =
+              case numericRange body of
+                  SOME range => expandRange range
+                | NONE =>
+                    (case splitCommas body of
+                         [_] => (* neither a list nor a range: the
+                                   braces are ordinary characters *)
+                           List.map (fn b => "{" ^ b ^ "}") (expandRaw body)
+                       | items => List.concat (List.map expandRaw items))
+            (* pre holds no brace pair, and alts are fully expanded *)
+            val restExpanded = expandRaw post
+          in
+            List.concat
+              (List.map
+                 (fn alt => List.map (fn r => pre ^ alt ^ r) restExpanded)
+                 alts)
+          end
 
   fun expandBraces s = List.map unescape (expandRaw s)
 
   (* Mirrors expandRaw: alternatives times the expansions of what follows. *)
   fun countBraces s : IntInf.int =
-    case findOpen s of
+    case findGroup s of
         NONE => 1
-      | SOME b =>
-          (case findClose (s, b) of
-               NONE => 1
-             | SOME e =>
-                 let
-                   val body = String.substring (s, b + 1, e - b - 1)
-                   val post = String.extract (s, e + 1, NONE)
-                   val alts =
-                     case numericRange body of
-                         SOME ((_, lo), (_, hi)) =>
-                           IntInf.abs (IntInf.fromInt hi - IntInf.fromInt lo) + 1
-                       | NONE =>
-                           List.foldl (fn (alt, n) => countBraces alt + n) 0
-                             (splitCommas body)
-                 in alts * countBraces post end)
+      | SOME (b, e) =>
+          let
+            val body = String.substring (s, b + 1, e - b - 1)
+            val post = String.extract (s, e + 1, NONE)
+            val alts =
+              case numericRange body of
+                  SOME ((_, lo), (_, hi)) =>
+                    IntInf.abs (IntInf.fromInt hi - IntInf.fromInt lo) + 1
+                | NONE =>
+                    List.foldl (fn (alt, n) => countBraces alt + n) 0
+                      (splitCommas body)
+          in alts * countBraces post end
 
   fun expandBracesBounded limit s =
     if countBraces s > IntInf.fromInt limit then NONE else SOME (expandBraces s)
