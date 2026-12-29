@@ -60,5 +60,67 @@ struct
                (["1..2147483648"], G.expandBraces "{1..2147483648}")
     val () = checkStringList "oversized low bound {99999999999..3}"
                (["99999999999..3"], G.expandBraces "{99999999999..3}")
+
+    (* Report an unexpected exception as a failed check, not an aborted run. *)
+    fun expand s = G.expandBraces s handle e => ["raised " ^ exnName e]
+
+    val () = section "brace range signs and bounds"
+    val () = checkStringList "negative {-2..2}" (["-2","-1","0","1","2"], expand "{-2..2}")
+    val () = checkStringList "descending {1..-1}" (["1","0","-1"], expand "{1..-1}")
+    val () = checkStringList "padded negative {-1..01}" (["-1","00","01"], expand "{-1..01}")
+    val () = checkStringList "plus sign {+1..3}" (["1","2","3"], expand "{+1..3}")
+    val () = checkStringList "single {5..5}" (["5"], expand "{5..5}")
+    val () = checkStringList "up to 2^31-1"
+               (["2147483646","2147483647"], expand "{2147483646..2147483647}")
+    val () = checkStringList "down to -2^31"
+               (["-2147483647","-2147483648"], expand "{-2147483647..-2147483648}")
+    val () = checkStringList "up from -2^31"
+               (["-2147483648","-2147483647"], expand "{-2147483648..-2147483647}")
+    val () = checkStringList "comma after range" (["1..3","5"], expand "{1..3,5}")
+    val () = checkStringList "comma before range" (["5","1..3"], expand "{5,1..3}")
+    (* not ranges, so no numerals are generated *)
+    fun notRange body =
+      check ("not a range {" ^ body ^ "}") (List.length (expand ("{" ^ body ^ "}")) = 1)
+    val () = List.app notRange ["1..3x", "0x10..2", " 1..3", "1..3 ", "~1..2", "-..2", "+-1..2", "..2"]
+
+    val () = section "escapes kept for the matcher"
+    val () = checkStringList "star escape kept" (["\\*.c","\\*.h"], expand "\\*.{c,h}")
+    val () = check "expanded escape matches only the literal"
+               (List.map (fn p => (G.matchGlob p "*.c", G.matchGlob p "x.c")) (expand "\\*.{c}")
+                = [(true, false)])
+    val () = checkStringList "escaped backslash kept" (["\\\\a","\\\\b"], expand "\\\\{a,b}")
+    val () = checkStringList "escaped comma" (["a,b","c"], expand "{a\\,b,c}")
+    val () = checkStringList "escaped close brace" (["a}","b"], expand "{a\\},b}")
+    val () = checkStringList "no braces, escape kept" (["a\\?b"], expand "a\\?b")
+    val () = checkStringList "trailing backslash kept" (["a\\"], expand "a\\")
+
+    val () = section "escapes in character classes"
+    val () = check "escaped ] matches ]" (G.matchGlob "[\\]]" "]")
+    val () = check "escaped ] does not close the class" (not (G.matchGlob "[\\]]" "\\]"))
+    val () = check "escaped ] after another item" (G.matchGlob "[a\\]b]c" "]c")
+    val () = check "escaped - is not a range" (not (G.matchGlob "[a\\-z]" "m"))
+    val () = check "escaped - matches -" (G.matchGlob "[a\\-z]" "-")
+    val () = check "escaped range endpoint" (G.matchGlob "[\\a-\\c]" "b")
+    val () = check "escaped ! does not negate" (G.matchGlob "[\\!a]" "!")
+    val () = check "escaped backslash" (G.matchGlob "[\\\\]" "\\")
+    val () = check "negated class with escaped ]" (not (G.matchGlob "[!\\]]" "]"))
+    val () = check "CI class with escape" (G.matchGlobCI "[\\A]" "a")
+
+    val () = section "bounded expansion"
+    fun checkCount s =
+      check ("countBraces " ^ s)
+        (G.countBraces s = IntInf.fromInt (List.length (G.expandBraces s)))
+    val () = List.app checkCount
+               ["", "plain", "a{b,c}d", "x{1,2}y{3,4}", "{a,{b,c}}", "{3..1}{x,y}",
+                "{}", "{a}", "{,}", "{a,{1..3}{p,q}}z{-1..1}", "{x{a,b}", "a\\{b,c}", "{a,b}}"]
+    val () = checkString "count without expanding"
+               ("8000000000000000000000000000",
+                IntInf.toString (G.countBraces "{1..2000000000}{1..2000000000}{1..2000000000}"))
+    val () = checkString "full 32-bit range"
+               ("4294967296", IntInf.toString (G.countBraces "{-2147483648..2147483647}"))
+    val () = check "over the limit" (G.expandBracesBounded 5 "{1..2}{a,b,c}" = NONE)
+    val () = check "at the limit"
+               (G.expandBracesBounded 6 "{1..2}{a,b,c}" = SOME ["1a","1b","1c","2a","2b","2c"])
+    val () = check "huge range refused" (G.expandBracesBounded 1000 "{1..2000000000}" = NONE)
   in Harness.run () end
 end

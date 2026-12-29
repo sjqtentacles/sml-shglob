@@ -4,8 +4,8 @@ structure ShGlob :> SHGLOB =
 struct
   (* Parse a bracket class starting just after the leading '['. Returns
      (membershipPredicate, remainingPatternChars). A leading '!' or '^' negates;
-     a ']' immediately after the (optional) negator is a literal. Ranges a-z are
-     supported. If no closing ']' is found, treat '[' as a literal (handled by
+     a ']' immediately after the (optional) negator is a literal, and "\x" is the
+     literal x anywhere in the class. Ranges a-z are supported. If no closing ']' is found, treat '[' as a literal (handled by
      caller via NONE). *)
   fun parseClass (norm, ps) =
     let
@@ -14,14 +14,17 @@ struct
             (#"!" :: rest) => (true, rest)
           | (#"^" :: rest) => (true, rest)
           | _ => (false, ps)
-      (* collect class items until unescaped ']' (but a ']' as first item is literal) *)
+      (* collect class items until unescaped ']' (but a ']' as first item is
+         literal); each item records whether it was escaped, so that an escaped
+         '-' does not form a range *)
       fun collect (acc, first, cs) =
         case cs of
             [] => NONE  (* unterminated *)
           | (#"]" :: rest) =>
-              if first then collect (#"]" :: acc, false, rest)
+              if first then collect ((#"]", false) :: acc, false, rest)
               else SOME (List.rev acc, rest)
-          | (c :: rest) => collect (c :: acc, false, rest)
+          | (#"\\" :: c :: rest) => collect ((c, true) :: acc, false, rest)
+          | (c :: rest) => collect ((c, false) :: acc, false, rest)
       val items = collect ([], true, ps1)
     in
       case items of
@@ -33,10 +36,10 @@ struct
               fun member c its =
                 case its of
                     [] => false
-                  | (a :: #"-" :: b :: more) =>
+                  | ((a, _) :: (#"-", false) :: (b, _) :: more) =>
                       (Char.ord (norm a) <= Char.ord c andalso Char.ord c <= Char.ord (norm b))
                       orelse member c more
-                  | (a :: more) => norm a = c orelse member c more
+                  | ((a, _) :: more) => norm a = c orelse member c more
               fun pred c = let val m = member (norm c) chs in if neg then not m else m end
             in SOME (pred, rest) end
     end
@@ -135,49 +138,72 @@ struct
                | _ => go (i + 1)
     in go 0 end
 
-  (* numeric range {m..n} -> SOME list of zero-padded numerals, else NONE *)
+  (* numeric range {m..n} -> SOME (its two bounds), as text and value *)
   fun numericRange body =
     case String.fields (fn c => c = #".") body of
-        [a, "", b] => expandRange (a, b)  (* "1..3" splits on '.' to ["1","","3"] *)
+        [a, "", b] =>  (* "1..3" splits on '.' to ["1","","3"] *)
+          (case (boundedInt a, boundedInt b) of
+               (SOME lo, SOME hi) => SOME ((a, lo), (b, hi))
+             | _ => NONE)
       | _ => NONE
   (* Bounded int parse: accept only values representable in a 32-bit int so
      that behavior is identical whether Int is 32-bit (MLton) or 63-bit
      (Poly/ML).  Int.fromString RAISES Overflow past the fixed Int width, so
-     on an untrusted brace body we parse via IntInf and range-check instead. *)
+     on an untrusted brace body we parse via IntInf and range-check instead.
+     fromString also skips leading space, reads '~' as a sign and ignores
+     trailing text, so check first that s is exactly [+-]?[0-9]+. *)
   and boundedInt s =
-    case IntInf.fromString s of
-        SOME n => if n >= ~2147483648 andalso n <= 2147483647
-                  then SOME (IntInf.toInt n) else NONE
-      | NONE => NONE
-  and expandRange (a, b) =
-    case (boundedInt a, boundedInt b) of
-        (SOME lo, SOME hi) =>
-          let
-            val width = Int.max (String.size a, String.size b)
-            fun pad i =
-              let
-                val raw = Int.toString (Int.abs i)
-                val sign = if i < 0 then "-" else ""
-                val padded = StringCvt.padLeft #"0" (width - String.size sign) raw
-              in sign ^ padded end
-            (* only pad when a leading zero was present in either bound *)
-            val doPad = (String.size a > 1 andalso String.sub (a, 0) = #"0")
-                        orelse (String.size b > 1 andalso String.sub (b, 0) = #"0")
-            fun fmt i = if doPad then pad i else Int.toString i
-            fun up i = if i > hi then [] else fmt i :: up (i + 1)
-            fun down i = if i < hi then [] else fmt i :: down (i - 1)
-          in SOME (if lo <= hi then up lo else down lo) end
-      | _ => NONE
+    if not (isInteger (String.explode s)) then NONE
+    else
+      case IntInf.fromString s of
+          SOME n => if n >= ~2147483648 andalso n <= 2147483647
+                    then SOME (IntInf.toInt n) else NONE
+        | NONE => NONE
+  and isInteger cs =
+    let val ds = case cs of
+                     #"+" :: rest => rest
+                   | #"-" :: rest => rest
+                   | _ => cs
+    in not (List.null ds) andalso List.all Char.isDigit ds end
 
-  (* remove escaping backslashes from a fully-expanded leaf string *)
+  (* the numerals from lo to hi (either order), zero-padded if a bound is *)
+  fun expandRange ((a, lo), (b, hi)) =
+    let
+      val width = Int.max (String.size a, String.size b)
+      fun pad i =
+        let
+          val raw = Int.toString (Int.abs i)
+          val sign = if i < 0 then "-" else ""
+          val padded = StringCvt.padLeft #"0" (width - String.size sign) raw
+        in sign ^ padded end
+      fun plain i = String.map (fn #"~" => #"-" | c => c) (Int.toString i)
+      (* only pad when a leading zero was present in either bound *)
+      val doPad = (String.size a > 1 andalso String.sub (a, 0) = #"0")
+                  orelse (String.size b > 1 andalso String.sub (b, 0) = #"0")
+      val fmt = if doPad then pad else plain
+      (* build from the last item back to lo, never stepping past a bound *)
+      val step = if lo <= hi then ~1 else 1
+      fun go (i, acc) =
+        if i = lo then fmt i :: acc else go (i + step, fmt i :: acc)
+    in go (hi, []) end
+
+  (* remove the backslash from "\{", "\}" and "\," in a fully-expanded leaf
+     string; other escapes are left for the glob matcher *)
   fun unescape s =
     let
       val n = String.size s
       fun go (i, acc) =
         if i >= n then String.implode (List.rev acc)
         else case String.sub (s, i) of
-                 #"\\" => if i + 1 < n then go (i + 2, String.sub (s, i + 1) :: acc)
-                          else go (i + 1, acc)
+                 #"\\" =>
+                   if i + 1 < n then
+                     let val c = String.sub (s, i + 1)
+                     in
+                       if c = #"{" orelse c = #"}" orelse c = #","
+                       then go (i + 2, c :: acc)
+                       else go (i + 2, c :: #"\\" :: acc)
+                     end
+                   else go (i + 1, #"\\" :: acc)
                | c => go (i + 1, c :: acc)
     in go (0, []) end
 
@@ -194,7 +220,7 @@ struct
                    val post = String.substring (s, e + 1, String.size s - e - 1)
                    val alts =
                      case numericRange body of
-                         SOME ns => ns
+                         SOME range => expandRange range
                        | NONE => splitCommas body
                    val restExpanded = expandRaw post
                  in
@@ -207,4 +233,27 @@ struct
                  end)
 
   fun expandBraces s = List.map unescape (expandRaw s)
+
+  (* Mirrors expandRaw: alternatives times the expansions of what follows. *)
+  fun countBraces s : IntInf.int =
+    case findOpen s of
+        NONE => 1
+      | SOME b =>
+          (case findClose (s, b) of
+               NONE => 1
+             | SOME e =>
+                 let
+                   val body = String.substring (s, b + 1, e - b - 1)
+                   val post = String.extract (s, e + 1, NONE)
+                   val alts =
+                     case numericRange body of
+                         SOME ((_, lo), (_, hi)) =>
+                           IntInf.abs (IntInf.fromInt hi - IntInf.fromInt lo) + 1
+                       | NONE =>
+                           List.foldl (fn (alt, n) => countBraces alt + n) 0
+                             (splitCommas body)
+                 in alts * countBraces post end)
+
+  fun expandBracesBounded limit s =
+    if countBraces s > IntInf.fromInt limit then NONE else SOME (expandBraces s)
 end
