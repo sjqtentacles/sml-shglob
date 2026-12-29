@@ -53,13 +53,13 @@ struct
     val () = checkStringList "escaped brace" (["a{b}"], G.expandBraces "a\\{b}")
     (* oversized range bounds must not raise Overflow on 32-bit int (MLton);
        an out-of-range bound is not a valid numeric range, so the body passes
-       through literally (braces stripped) -- byte-identical across compilers *)
+       through literally, braces included -- byte-identical across compilers *)
     val () = checkStringList "oversized range {1..99999999999}"
-               (["1..99999999999"], G.expandBraces "{1..99999999999}")
+               (["{1..99999999999}"], G.expandBraces "{1..99999999999}")
     val () = checkStringList "range bound 2147483648 (2^31)"
-               (["1..2147483648"], G.expandBraces "{1..2147483648}")
+               (["{1..2147483648}"], G.expandBraces "{1..2147483648}")
     val () = checkStringList "oversized low bound {99999999999..3}"
-               (["99999999999..3"], G.expandBraces "{99999999999..3}")
+               (["{99999999999..3}"], G.expandBraces "{99999999999..3}")
 
     (* Report an unexpected exception as a failed check, not an aborted run. *)
     fun expand s = G.expandBraces s handle e => ["raised " ^ exnName e]
@@ -78,16 +78,29 @@ struct
                (["-2147483648","-2147483647"], expand "{-2147483648..-2147483647}")
     val () = checkStringList "comma after range" (["1..3","5"], expand "{1..3,5}")
     val () = checkStringList "comma before range" (["5","1..3"], expand "{5,1..3}")
-    (* not ranges, so no numerals are generated *)
+    (* not ranges, so no numerals are generated and the braces stay *)
     fun notRange body =
-      check ("not a range {" ^ body ^ "}") (List.length (expand ("{" ^ body ^ "}")) = 1)
+      check ("not a range {" ^ body ^ "}") (expand ("{" ^ body ^ "}") = ["{" ^ body ^ "}"])
     val () = List.app notRange ["1..3x", "0x10..2", " 1..3", "1..3 ", "~1..2", "-..2", "+-1..2", "..2"]
+
+    val () = section "braces that are neither a list nor a range stay"
+    val () = checkStringList "{}" (["{}"], expand "{}")
+    val () = checkStringList "{a}" (["{a}"], expand "{a}")
+    val () = checkStringList "x{}y{a}z" (["x{}y{a}z"], expand "x{}y{a}z")
+    val () = checkStringList "after a list" (["a{c}","b{c}"], expand "{a,b}{c}")
+    val () = checkStringList "before a list" (["{c}a","{c}b"], expand "{c}{a,b}")
+    val () = checkStringList "around a list" (["{a}","{b}"], expand "{{a,b}}")
+    val () = checkStringList "around a range" (["{x1}","{x2}"], expand "{x{1..2}}")
+    val () = checkStringList "inside a list" (["{a}","b"], expand "{{a},b}")
+    val () = checkStringList "doubled" (["{{a}}"], expand "{{a}}")
+    val () = checkStringList "escaped comma only" (["{a,b}"], expand "{a\\,b}")
+    val () = checkStringList "find -exec style" (["rm {} a","rm {} b"], expand "rm {} {a,b}")
 
     val () = section "escapes kept for the matcher"
     val () = checkStringList "star escape kept" (["\\*.c","\\*.h"], expand "\\*.{c,h}")
     val () = check "expanded escape matches only the literal"
-               (List.map (fn p => (G.matchGlob p "*.c", G.matchGlob p "x.c")) (expand "\\*.{c}")
-                = [(true, false)])
+               (List.map (fn p => (G.matchGlob p "*.c", G.matchGlob p "x.c")) (expand "\\*.{c,h}")
+                = [(true, false), (false, false)])
     val () = checkStringList "escaped backslash kept" (["\\\\a","\\\\b"], expand "\\\\{a,b}")
     val () = checkStringList "escaped comma" (["a,b","c"], expand "{a\\,b,c}")
     val () = checkStringList "escaped close brace" (["a}","b"], expand "{a\\},b}")
@@ -112,7 +125,7 @@ struct
         (G.countBraces s = IntInf.fromInt (List.length (G.expandBraces s)))
     val () = List.app checkCount
                ["", "plain", "a{b,c}d", "x{1,2}y{3,4}", "{a,{b,c}}", "{3..1}{x,y}",
-                "{}", "{a}", "{,}", "{a,{1..3}{p,q}}z{-1..1}", "{x{a,b}", "a\\{b,c}", "{a,b}}"]
+                "{}", "{a}", "{,}", "{{a,b}}", "{x{1..3}}{c}", "{{a},b}{}", "{a,{1..3}{p,q}}z{-1..1}", "{x{a,b}", "a\\{b,c}", "{a,b}}"]
     val () = checkString "count without expanding"
                ("8000000000000000000000000000",
                 IntInf.toString (G.countBraces "{1..2000000000}{1..2000000000}{1..2000000000}"))

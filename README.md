@@ -56,6 +56,11 @@ ShGlob.expandBracesBounded 100 "{1..1000}"       (* NONE *)
 
 ## Known limitations
 
+- Braces follow bash except in a few odd forms: `{a..c}` and `{1..9..2}` are not
+  expanded; a list inside a range, as in `{1..{2,3}}`, keeps the outer braces;
+  `{a},b}` keeps its text; and an unclosed `{` makes the rest literal, even with
+  a list inside.
+
 - `matchGlob`/`matchGlobCI` operate on a single path component; use `matchPath`
   (with `**`) for multi-segment matching, or drive a directory walk in the caller.
 - No tilde expansion (`~user`).
@@ -65,7 +70,8 @@ ShGlob.expandBracesBounded 100 "{1..1000}"       (* NONE *)
 - Numeric range bounds (`{m..n}`) are decimal integers with an optional `+` or
   `-` sign, accepted only within the signed 32-bit
   range (`-2147483648` .. `2147483647`); an out-of-range bound is not treated
-  as a range and the brace body passes through literally. This keeps output
+  as a range and the text passes through unchanged, braces included, as do `{}`
+  and `{a}`. This keeps output
   identical whether the ML implementation's default `int` is 32-bit (MLton) or
   63-bit (Poly/ML) — both use fixed-width `int`, so parsing an oversized bound
   would otherwise raise `Overflow` on MLton while succeeding on Poly/ML.
